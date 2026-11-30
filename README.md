@@ -1,5 +1,7 @@
 # Inkling-2-Mini on NVIDIA DGX Spark (GB10) with tinygrad
 
+![Inkling-2-Mini on one DGX Spark](assets/banner.png)
+
 ![Inkling-2-Mini on one DGX Spark: 114.3 tok/s at 4 streams, +12.6% over TensorFold v3](assets/hero.png)
 
 Run [`thinkingmachines/Inkling-2-Mini`](https://huggingface.co/thinkingmachines/Inkling-2-Mini) (NVFP4 + MXFP8) with [`incoai/Inkling-2-Mini-DFlash2`](https://huggingface.co/incoai/Inkling-2-Mini-DFlash2) speculative decoding on NVIDIA DGX Spark (GB10, `sm_121a`) using the [`frankekn/tinygrad`](https://github.com/frankekn/tinygrad/tree/inkling2-gb10) (`inkling2-gb10`) branch.

@@ -1,0 +1,11 @@
+.venv/
+models/
+logs/
+*.gguf
+*.safetensors
+*.pid
+*.pgid
+__pycache__/
+*.pyc
+.env
+.DS_Store

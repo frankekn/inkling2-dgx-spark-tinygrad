@@ -14,7 +14,8 @@ Run [`thinkingmachines/Inkling-2-Mini`](https://huggingface.co/thinkingmachines/
 
 All engine changes live in 11 files on [`frankekn/tinygrad@inkling2-gb10`](https://github.com/frankekn/tinygrad/tree/inkling2-gb10):
 
-- **Blackwell (`sm_121a`) Custom CUDA Kernels (`tinygrad/llm/cuda_kernels.py`)**: Hardware `mma_fp4` for NVFP4 MoE (V3 `ro1_v3` tiles), hardware `mma_mxfp8` for dense FP8 (`cp.async.cg`) and fused MoE FP8 projections, BF16 prefill residual stream (`PREFILL_BF16_RES=1`), 1-stage `cp.async.cg` FP8 global verify attention (`VER_ATTN_FP8_CPASYNC=1`, 4–5 CTAs/SM), FP16 sliding-window attention (SWA) Q128 prefill, vectorized conv/reduction kernels, and `0` PTX register spills across compiled kernels.
+- **Lossless 12-bit `bf16x` Head & Attention (`CUDA_BF16X_HEAD=1`, `CUDA_BF16X_DENSE=1`, default since `8a5ba2e`)**: Packs the 200,058-row target LM head (`711.7 MB`, `0.772×` BF16) and all 24 layers / 48 visits of attention projections (`q/k/v/o/gate/rel`) losslessly (`0` bits lost vs BF16), served by `m16n8k16` decode GEMMs (3-warp wave-aligned `o_proj`) and a `128×128` SMEM-tiled `ldmatrix` prefill kernel (`0` PTX spills on `sm_121a`). Together with FP16 sliding-window KV (`40/48` visits FP16, `8/48` full-attention visits FP8), weight and KV precision is strictly higher than TensorFold v3 (per-tensor FP8 attention + `48/48` FP8 KV).
+- **Blackwell (`sm_121a`) Custom CUDA Kernels (`tinygrad/llm/cuda_kernels.py`)**: Hardware `mma_fp4` for NVFP4 MoE (V3 `ro1_v3` tiles), hardware `mma_mxfp8` for fused MoE FP8 projections (and optional dense FP8 via `CUDA_BF16X_DENSE=0`), BF16 prefill residual stream (`PREFILL_BF16_RES=1`), 1-stage `cp.async.cg` FP8 global verify attention (`VER_ATTN_FP8_CPASYNC=1`, 4–5 CTAs/SM), FP16 sliding-window attention (SWA) Q128 prefill, vectorized conv/reduction kernels, and `0` PTX register spills across compiled kernels.
 - **Multi-Batch CUDA Graph Replay (`tinygrad/llm/model.py`)**: Native `B=1..4` CUDA Graph replay via `TinyJit` / `cuGraphLaunch` with direct `B=2/3` slot mapping (no padding to `B=4`).
 - **Lossless DFlash 2 Speculative Decoding (`tinygrad/llm/dflash2.py`, `tinygrad/llm/dflash2_hotvocab.py`)**: Exact GPU rejection sampling (`DFLASH2_REJECT=1`), startup-calibrated adaptive `{2, 4, 8}` verification depth (`DFLASH2_ADAPTIVE=1`), and a bundled MIT 64K hot-vocabulary draft head (`DFLASH_HOTVOCAB=1`; target model always verifies the full 200,058-token vocabulary).
 - **Cross-Slot Prefix Cache & Chunked-Prefill Interleaving (`tinygrad/llm/serve.py`)**: Saves and restores full-attention FP8 KV, live-window SWA ring buffers, and drafter state across slots (`--prefix_cache_gb`), and interleaves incoming long-prompt prefill in `2,048`-token chunks between decode steps (`SERVE_INTERLEAVE_PREFILL=1`) to avoid multi-second decode stalls.
@@ -30,39 +31,45 @@ All engine changes live in 11 files on [`frankekn/tinygrad@inkling2-gb10`](https
 
 ### Single-Stream (1-Way)
 
-Measured on `c1dbb81` (`MAX_BATCH=2`, `PREFIX_CACHE_GB=12.0`, `CUDA_PREFILL_CHUNK=8192`) vs TensorFold v3 (`--parallel 2`):
+Measured on `c1dbb81` (FP8 head/attention baseline, equivalent to `CUDA_BF16X_HEAD=0 CUDA_BF16X_DENSE=0`, 3-round medians) and `8a5ba2e` (lossless 12-bit `bf16x` default, 1-round exclusive GB10 run) at `MAX_BATCH=2`, `PREFIX_CACHE_GB=12.0`, `CUDA_PREFILL_CHUNK=8192` vs TensorFold v3 (`--parallel 2`, 3-round medians):
 
-| Workload | Metric | tinygrad | TensorFold v3 | Delta |
+| Workload | Metric | tinygrad `8a5ba2e` (`bf16x` default, 1r) | tinygrad `c1dbb81` (FP8 dense/head, 3r med) | TensorFold v3 (3r med) |
 |---|---|---:|---:|---:|
-| EN code (`c=384`) | Decode | **77.78 tok/s** | 77.04 tok/s | **+1.0%** |
-| EN code (`c=384`) | TTFT | **0.18 s** | 0.27 s | -33.3% |
-| zh-TW (`c=384`) | Decode | **58.37 tok/s** | 54.75 tok/s | **+6.6%** |
-| zh-TW (`c=384`) | TTFT | **0.20 s** | 0.29 s | -31.0% |
-| 52K prompt (`p=51,877`) | Decode | **55.67 tok/s** | 52.49 tok/s | **+6.1%** |
-| 52K prompt (`p=51,877`) | Cold prefill | 10.57 s (4,905.6 tok/s) | **10.31 s (5,029.7 tok/s)** | +0.26 s |
+| EN code (`c=384`) | Decode | **77.75 tok/s** | **77.78 tok/s** | 77.04 tok/s |
+| EN code (`c=384`) | TTFT | **0.19 s** | **0.18 s** | 0.27 s |
+| zh-TW (`c=384`) | Decode | 53.63 tok/s | **58.37 tok/s** | 54.75 tok/s |
+| zh-TW (`c=384`) | TTFT | **0.21 s** | **0.20 s** | 0.29 s |
+| 52K prompt (`p=51,877`) | Decode | **60.07 tok/s** | **55.67 tok/s** | 52.49 tok/s |
+| 52K prompt (`p=51,877`) | Cold prefill | 12.02 s (4,314.8 tok/s) | 10.57 s (4,905.6 tok/s) | **10.31 s (5,029.7 tok/s)** |
 
 ### Concurrent Multi-Stream (2-Way and 4-Way)
 
-Measured on an internal 12-fixture coding/PR review suite (not bundled in this repo), 3-round medians, 0 errors:
+Measured on an internal 12-fixture coding/PR review suite (not bundled in this repo), 0 errors (`c1dbb81`, `3cacbd0`, and TensorFold v3 are 3-round medians; `8a5ba2e` `bf16x` default is a 1-round exclusive GB10 run):
 
 | Concurrency | Config | Metric | tinygrad | TensorFold v3 | Delta |
 |---|---|---|---:|---:|---:|
-| **2-way** | `c1dbb81` (`B=2`, 12 GiB cache, `chunk=8192`, interleaved `2048`) vs TF `PARALLEL=2` | Aggregate gen (wall) | **89.9 tok/s** | 81.5 tok/s | **+10.3%** |
+| **2-way** (`bf16x` default) | `8a5ba2e` (`B=2`, 12 GiB cache, `chunk=8192`, lossless `bf16x` head+attn, 1r) vs TF `PARALLEL=2` | Aggregate gen (wall) | **85.9 tok/s** | 81.5 tok/s | **+5.4%** |
+| | | Per-stream decode | **49.5 tok/s** | 47.2 tok/s | +4.9% |
+| | | Prefill | **3,362.1 tok/s** | 2,653.9 tok/s | +26.7% |
+| | | Cache hit rate | **79%** | 77% | +2 pp |
+| | | Mean latency | **48.3 s** | 53.3 s | **-9.4%** |
+| **2-way** (FP8 baseline) | `c1dbb81` (`B=2`, 12 GiB cache, `chunk=8192`, interleaved `2048`, 3r med) vs TF `PARALLEL=2` | Aggregate gen (wall) | **89.9 tok/s** | 81.5 tok/s | **+10.3%** |
 | | | Per-stream decode | **51.0 tok/s** | 47.2 tok/s | +8.1% |
 | | | Prefill | **3,513.7 tok/s** | 2,653.9 tok/s | +32.4% |
 | | | Cache hit rate | **79%** | 77% | +2 pp |
 | | | Mean latency | **46.2 s** | 53.3 s | -13.3% |
-| **4-way** | `3cacbd0` (`B=4`, 4 GiB cache, `chunk=2048`) vs TF `PARALLEL=4` | Aggregate gen (wall) | **114.3 tok/s** | 101.5 tok/s | **+12.6%** |
+| **4-way** | `3cacbd0` (`B=4`, 4 GiB cache, `chunk=2048`, 3r med) vs TF `PARALLEL=4` | Aggregate gen (wall) | **114.3 tok/s** | 101.5 tok/s | **+12.6%** |
 | | | Per-stream decode | **34.5 tok/s** | 32.4 tok/s | +6.5% |
 | | | Prefill | **3,325.2 tok/s** | 2,208.0 tok/s | +50.6% |
 | | | Mean latency | **65.7 s** | 72.4 s | -9.3% |
 
-Note: 4-way medians were measured on commit `3cacbd0` (prior to the `chunk=8192`, `PREFILL_BF16_RES`, `VER_ATTN_FP8_CPASYNC`, and interleaved prefill updates in `c1dbb81`).
+Note: 4-way medians were measured on commit `3cacbd0` (prior to the `chunk=8192`, `PREFILL_BF16_RES`, `VER_ATTN_FP8_CPASYNC`, interleaved prefill, and `bf16x` updates).
 
 ### Correctness and Quality
 
-- **Bit-exact greedy checks (`T=0`)**: 100% bit-exact across `B=1..4`, sliding-window wraparound (`>1024`), chunked-prefill interleaving, and cross-slot prefix checkpoint restore; `0` PTX register spills across compiled kernels.
-- **Coding evaluation**: On an internal 87-fixture coding suite (`medium` reasoning, `x1`, `c1dbb81` at `MAX_BATCH=2`), `tinygrad` scored `52/61 (85.25%)` overall and `52/59 (88.14%)` excluding 1 pre-existing `pi` runner spawn timeout and 1 malformed critic output (vs TensorFold `55/61 (90.16%)`, paired `p = 0.69`), with lower false-positive rate (`0/24` vs TensorFold `1/24`) and lower mean latency (`63.8 s` overall, `57.6 s` excluding timeout, vs `110.4 s`).
+- **Bit-exact checks**: `0/460,933,632` bit diffs on `bf16x` LM head round-trip (`711.69 MB`, `25,526` raw tiles); `32/32` DFlash 2 greedy bit-exact (`T=0`) for both Base and `--lora`; 100% bit-exact across `B=1..4`, sliding-window wraparound (`>1024`), chunked-prefill interleaving, and cross-slot prefix checkpoint restore; `0` PTX register spills across compiled kernels.
+- **Softcapped KL audit (`cap=30.0`, `T=1.0`, vs FP32 GEMV / FP16 KV reference)**: Switching target LM head and all 48 attention visits from per-row FP8 (`c1dbb81`) to lossless `bf16x` (`8a5ba2e`) reduced Track A mean KL by **-36%** on `en_code` (`0.00475 -> 0.00302`), **-62%** on `zh_tw` (`0.00397 -> 0.00151`), and **-40%** on `pr_review` (`0.00407 -> 0.00243`).
+- **Coding evaluation**: On an internal 87-fixture coding suite (`medium` reasoning, `x1`, `MAX_BATCH=2`), Base `8a5ba2e` (`bf16x` default) improved positive recall from `52/61 (85.25%, 2/87 invalid)` on `c1dbb81` to **`54/61 (88.52%)`**, `mustFindHitRate` from `86.83%` to **`90.05%`**, **`0/87` invalid**, `1/24` FP, and **`60.6 s`** mean latency (vs `c1dbb81` `63.8 s` and TensorFold v3 `55/61 (90.16%)`, `1/24` FP, `110.4 s`).
 
 ## Prerequisites
 
@@ -189,6 +196,8 @@ curl -s http://127.0.0.1:8890/v1/chat/completions \
 
 | Variable | Default | Description |
 |---|---|---|
+| `CUDA_BF16X_HEAD` | `1` | Lossless 12-bit `bf16x` target LM head (`0` reverts to per-row FP8) |
+| `CUDA_BF16X_DENSE` | `1` | Lossless 12-bit `bf16x` attention projections `q/k/v/o/gate/rel` (`0` reverts to per-row FP8 for max prefill/decode throughput) |
 | `PREFILL_BF16_RES` | `1` | BF16 prefill residual stream and fused prefill glue kernels (`B=1`, `T >= 128`) |
 | `VER_ATTN_FP8_CPASYNC` | `1` | 1-stage raw-FP8 `cp.async.cg` global verify attention kernel (`4–5 CTAs/SM`, `0` spills) |
 | `SERVE_INTERLEAVE_PREFILL` | `1` | Interleave long incoming prefills in chunks between active decode steps |
@@ -203,14 +212,15 @@ curl -s http://127.0.0.1:8890/v1/chat/completions \
 ## Known Limitations
 
 - **Hardware scope**: Tuned specifically for NVIDIA GB10 (`sm_121a`) unified memory.
-- **Cold long-prompt prefill**: 52K cold prefill takes `10.57 s` (`4,905.6 tok/s`) vs TensorFold v3 `10.31 s` (`5,029.7 tok/s`), a `0.26 s` gap.
+- **Cold long-prompt prefill**: 52K cold prefill takes `12.02 s` (`4,314.8 tok/s`) under the lossless `bf16x` default (`10.57 s` with `CUDA_BF16X_DENSE=0`) vs TensorFold v3 `10.31 s` (`5,029.7 tok/s`).
 - **Interleaved prefill chunk pause**: Under staggered multi-stream arrivals, `SERVE_INTERLEAVE_PREFILL=1` bounds per-chunk decode interruption to `~0.4 s` (`2,048`-token slice) instead of blocking for the entire incoming prompt.
-- **Startup warmup**: Capturing `B=1..2` CUDA Graphs and calibrating speculative step latencies takes `~92 s` on `MAX_BATCH=2`.
+- **Startup warmup**: Packing `bf16x` weights, capturing `B=1..2` CUDA Graphs, and calibrating speculative step latencies takes `~100 s` on `MAX_BATCH=2`.
 
 ## Credits and Licenses
 
 - **This repository**: [MIT License](LICENSE).
 - **[`tinygrad`](https://github.com/tinygrad/tinygrad)** and **[`frankekn/tinygrad@inkling2-gb10`](https://github.com/frankekn/tinygrad/tree/inkling2-gb10)**: MIT License.
+- **12-bit `bf16x` lossless tile format**: Following `pico` by Andy Shu (MIT License, Copyright (c) 2026 Andy Shu).
 - **[`thinkingmachines/Inkling-2-Mini`](https://huggingface.co/thinkingmachines/Inkling-2-Mini)**: Apache License 2.0 (Thinking Machines Lab, Inc.).
 - **[`incoai/Inkling-2-Mini-DFlash2`](https://huggingface.co/incoai/Inkling-2-Mini-DFlash2)** / **[`z-lab/dflash`](https://github.com/z-lab/dflash)**: Apache License 2.0.
 - **Optional agent-efficiency LoRA ([`harness-hub/Inkling-2-Mini-pi-adapted`](https://huggingface.co/harness-hub/Inkling-2-Mini-pi-adapted))**: Apache License 2.0.

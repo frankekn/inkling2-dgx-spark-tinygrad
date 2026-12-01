@@ -58,33 +58,41 @@ Measured on an internal 12-fixture coding/PR review suite (not bundled in this r
 | | | Prefill | **3,513.7 tok/s** | 2,653.9 tok/s | +32.4% |
 | | | Cache hit rate | **79%** | 77% | +2 pp |
 | | | Mean latency | **46.2 s** | 53.3 s | -13.3% |
-| **4-way** | `3cacbd0` (`B=4`, 4 GiB cache, `chunk=2048`, 3r med) vs TF `PARALLEL=4` | Aggregate gen (wall) | **114.3 tok/s** | 101.5 tok/s | **+12.6%** |
+| **4-way** (`bf16x` default) | `8a5ba2e` (`B=4`, 12 GiB cache, `chunk=8192`, lossless `bf16x` head+attn, 1r) vs TF `PARALLEL=4` | Aggregate gen (wall) | **104.9 tok/s** | 101.5 tok/s | **+3.3%** |
+| | | Per-stream decode | 31.5 tok/s | **32.4 tok/s** | -2.8% |
+| | | Prefill | **3,256.1 tok/s** | 2,208.0 tok/s | **+47.5%** |
+| | | Cache hit rate | 78% | — | — |
+| | | Mean latency | 75.7 s | **72.4 s** | +4.6% |
+| **4-way** (FP8 baseline) | `3cacbd0` (`B=4`, 4 GiB cache, `chunk=2048`, 3r med) vs TF `PARALLEL=4` | Aggregate gen (wall) | **114.3 tok/s** | 101.5 tok/s | **+12.6%** |
 | | | Per-stream decode | **34.5 tok/s** | 32.4 tok/s | +6.5% |
 | | | Prefill | **3,325.2 tok/s** | 2,208.0 tok/s | +50.6% |
 | | | Mean latency | **65.7 s** | 72.4 s | -9.3% |
 
-Note: 4-way medians were measured on commit `3cacbd0` (prior to the `chunk=8192`, `PREFILL_BF16_RES`, `VER_ATTN_FP8_CPASYNC`, interleaved prefill, and `bf16x` updates).
+Note: 4-way FP8 baseline medians were measured on commit `3cacbd0` (prior to the `chunk=8192`, `PREFILL_BF16_RES`, `VER_ATTN_FP8_CPASYNC`, interleaved prefill, and `bf16x` updates).
 
 ### Correctness and Quality
 
 - **Bit-exact checks**: `0/460,933,632` bit diffs on `bf16x` LM head round-trip (`711.69 MB`, `25,526` raw tiles); `32/32` DFlash 2 greedy bit-exact (`T=0`) for both Base and `--lora`; 100% bit-exact across `B=1..4`, sliding-window wraparound (`>1024`), chunked-prefill interleaving, and cross-slot prefix checkpoint restore; `0` PTX register spills across compiled kernels.
 - **Softcapped KL audit (`cap=30.0`, `T=1.0`, vs FP32 GEMV / FP16 KV reference)**: Switching target LM head and all 48 attention visits from per-row FP8 (`c1dbb81`) to lossless `bf16x` (`8a5ba2e`) reduced Track A mean KL by **-36%** on `en_code` (`0.00475 -> 0.00302`), **-62%** on `zh_tw` (`0.00397 -> 0.00151`), and **-40%** on `pr_review` (`0.00407 -> 0.00243`).
-- **Coding evaluation (paired 3-draw `x3`, 261 draws per arm — quality comparison)**: On an internal 87-fixture coding suite (`medium` reasoning, `temperature=1.0`, exclusive GB10 runs, direct loopback), Base `8a5ba2e` (`bf16x` default, `MAX_BATCH=2`, `concurrency=2`) matched TensorFold v3 (`parallel=4`, `concurrency=4`) identically on positive recall (`0.00 pp` paired diff across 61 positive fixtures, 95% bootstrap CI `[-3.83, +3.83] pp`, two-sided permutation `p = 1.0000`) with half the false-positive rate (improving on `c1dbb81` FP8 `x1` Base `52/61` / `2/87` invalid). Because these two `x3` runs used different concurrencies (`conc=2` vs `conc=4`), latency/throughput rows below are reported for completeness only and are **not** directly compared across concurrencies (see `Concurrent Multi-Stream` above for matched same-concurrency speed):
+- **Coding evaluation (matched 4-way vs 4-way paired 3-draw `x3`, 261 draws per arm)**: On an internal 87-fixture coding suite (`medium` reasoning, `temperature=1.0`, exclusive GB10 runs, direct loopback), Base `8a5ba2e` (`bf16x` default, `MAX_BATCH=4`, `PREFIX_CACHE_GB=12.0`, `concurrency=4`) matched TensorFold v3 (`parallel=4`, `concurrency=4`) statistically on quality (`162/183` vs `164/183`, `-1.09 pp` paired diff across 61 positive fixtures, 95% bootstrap CI `[-4.92, +2.73] pp`, two-sided permutation `p = 0.8061`; exact tie on `verdictMatchRate`, FP, and invalid) while beating TensorFold v3 on every matched 4-way speed metric (`-4.7%` wall time, `-4.6%` mean latency, `+4.6%` aggregate throughput, `+23.3%` prefill):
 
-| Metric (`x3`, 261 draws) | tinygrad `8a5ba2e` (`bf16x`, `conc=2`) | TensorFold v3 (`conc=4`) | Delta |
+| Metric (matched 4-way `x3`, 261 draws) | tinygrad `8a5ba2e` (`bf16x`, `B=4, conc=4`) | TensorFold v3 (`parallel=4, conc=4`) | Delta |
 |---|---:|---:|---:|
-| Positive recall (`hits/183`) | **164/183 (89.62%)** | 164/183 (89.62%) | **0.00 pp** (`p = 1.0000`) |
-| Per-draw positive recall | `53/61`, `56/61`, `55/61` | `56/61`, `53/61`, `55/61` | identical range |
-| Positive recall (excl. `pi` 600s timeout) | **164/181 (90.61%)** | 164/182 (90.11%) | +0.50 pp |
-| `mustFindHitRate` | 91.13% | 91.49% | -0.36 pp |
-| False positive (`fps/72`) | **1/72 (1.39%)** | 2/72 (2.78%) | **-1.39 pp** (-50%) |
-| Invalid (`inv/261`) | 3/261 (1.15%) *(2 `pi` timeout, 1 critic fmt)* | 1/261 (0.38%) *(1 `pi` timeout)* | +2 |
-| `verdictMatchRate` | 93.10% | 93.87% | -0.77 pp |
-| Total wall time (261 draws) | `8,594 s` *(2-way)* | `6,553 s` *(4-way)* | *(n/a: 2-way vs 4-way)* |
-| Mean latency per fixture | `65.7 s` *(2-way)* | `100.1 s` *(4-way)* | *(n/a: 2-way vs 4-way)* |
-| Per-stream decode / prefill / cache hit | `47.2` / `3,181.8` tok/s / `81.7%` | `29.7` / `2,565.6` tok/s / `77.4%` | *(n/a: 2-way vs 4-way)* |
+| Positive recall (`hits/183`) | 162/183 (88.52%) | 164/183 (89.62%) | -1.09 pp (`p = 0.8061`) |
+| Per-draw positive recall | `54/61`, `53/61`, `55/61` | `56/61`, `53/61`, `55/61` | indistinguishable |
+| Positive recall (excl. `pi` 600s timeout) | 162/182 (89.01%) | 164/182 (90.11%) | -1.10 pp |
+| `mustFindHitRate` | 90.41% | 91.49% | -1.08 pp |
+| False positive (`fps/72`) | **2/72 (2.78%)** | **2/72 (2.78%)** | **0.00 pp** (exact tie) |
+| Invalid (`inv/261`) | **1/261 (0.38%)** *(1 `pi` timeout)* | **1/261 (0.38%)** *(1 `pi` timeout)* | **0** (exact tie) |
+| `verdictMatchRate` | **93.87%** | **93.87%** | **0.00 pp** (exact tie) |
+| Total wall time (261 draws) | **6,247 s** | 6,553 s | **-4.7%** (-306 s) |
+| Mean latency per fixture | **95.5 s** | 100.1 s | **-4.6%** |
+| Aggregate gen throughput (`gen/wall`) | **114.9 tok/s** *(717,482 tok)* | 109.8 tok/s *(719,463 tok)* | **+4.6%** |
+| Per-stream decode | **30.9 tok/s** | 29.7 tok/s | **+4.0%** |
+| Prefill throughput | **3,163.5 tok/s** | 2,565.6 tok/s | **+23.3%** |
+| Prefix cache hit rate | **81.9%** | 77.4% | **+4.5 pp** |
 
-Across all 61 positive fixtures in the paired `x3` run, only one fixture differed by `>= 2/3` (`holdout-pagination-round-down`: tinygrad `3/3` vs TensorFold `1/3`), and zero fixtures favored TensorFold by `>= 2/3`. Including the earlier `8a5ba2e` `x1` run (`54/61`, `0/87` invalid, `60.6 s`), tinygrad averaged `218/244 (89.34%)` across 4 draws (`54, 53, 56, 55 / 61`).
+Across all 61 positive fixtures in the matched 4-way `x3` run, one fixture favored tinygrad by `>= 2/3` (`holdout-pagination-round-down`: `3/3` vs `1/3`) and one favored TensorFold by `>= 2/3` (`go-backend-slop-swallow`: `0/3` vs `2/3`). In an additional `8a5ba2e` `B=2` (`conc=2`) `x3` run, tinygrad scored `164/183 (89.62%)` (`53, 56, 55 / 61`), `1/72 (1.39%)` FP, `65.7 s` mean latency (`380/427 = 88.99%` across all 7 `8a5ba2e` draws including the initial `x1` `54/61` run).
 
 ## Prerequisites
 

@@ -1,6 +1,6 @@
 # Inkling-2-Mini on NVIDIA DGX Spark (GB10) with tinygrad
 
-![Inkling-2-Mini: hand-written kernels, per card](assets/banner.png)
+![Inkling-2-Mini: redline first, turbo last](assets/banner.png)
 
 ![Inkling-2-Mini on one DGX Spark: 114.3 tok/s at 4 streams, +12.6% over TensorFold v3](assets/hero.png)
 

@@ -17,6 +17,7 @@ PREFIX_CACHE_GB="${PREFIX_CACHE_GB:-12.0}"
 CUDA_PREFILL_CHUNK="${CUDA_PREFILL_CHUNK:-8192}"
 DFLASH2_DIR="${DFLASH2_DIR-$ROOT_DIR/models/Inkling-2-Mini-DFlash2}"
 EAGLE_DIR="${EAGLE_DIR:-}"
+LORA_DIR="${LORA_DIR:-}"
 TINYGRAD_DIR="${TINYGRAD_DIR:-}"
 CUDA_BIN="${CUDA_BIN:-/usr/local/cuda/bin}"
 WAIT_SECONDS="${WAIT_SECONDS:-420}"
@@ -69,6 +70,14 @@ build_cmd() {
       exit 1
     fi
     SERVER_CMD+=(--dflash2 "$DFLASH2_DIR")
+  fi
+
+  if [[ -n "$LORA_DIR" ]]; then
+    if [[ ! -e "$LORA_DIR" ]]; then
+      echo "error: LORA_DIR not found: $LORA_DIR" >&2
+      exit 1
+    fi
+    SERVER_CMD+=(--lora "$LORA_DIR")
   fi
 }
 
@@ -187,6 +196,7 @@ Commands:
 Key environment variables:
   MODEL               Path to Inkling-2-Mini-NVFP4.gguf (default: ./models/Inkling-2-Mini-NVFP4.gguf)
   DFLASH2_DIR         Path to Inkling-2-Mini-DFlash2 HF dir (default: ./models/Inkling-2-Mini-DFlash2; "" disables)
+  LORA_DIR            Optional PEFT/vLLM LoRA adapter dir or safetensors merged at load time (default: disabled)
   HOST / PORT         Bind address and port (default: 127.0.0.1:8890)
   MAX_CONTEXT         Context window per slot (default: 262144)
   MAX_BATCH           Concurrent slots (default: 2; use 4 for 4-way)

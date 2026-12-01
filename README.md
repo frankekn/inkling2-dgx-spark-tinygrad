@@ -124,6 +124,29 @@ For 4-way serving:
 MAX_BATCH=4 PREFIX_CACHE_GB=4.0 CUDA_PREFILL_CHUNK=2048 ./serve.sh
 ```
 
+### Optional Agent-Efficiency LoRA (`LORA_DIR`)
+
+Base weights remain the default. To reduce agent over-exploration and output verbosity with zero runtime overhead, you can optionally merge an attention-only LoRA such as [`harness-hub/Inkling-2-Mini-pi-adapted`](https://huggingface.co/harness-hub/Inkling-2-Mini-pi-adapted) (`51 MiB`, Apache 2.0) into the 96 BF16 attention projections (`q/k/v/o`) at load time while keeping all NVFP4/MXFP8 MoE experts intact (`b92c065`):
+
+```bash
+hf download harness-hub/Inkling-2-Mini-pi-adapted \
+  adapter_config.json adapter_model.safetensors \
+  --local-dir ./models/Inkling-2-Mini-pi-adapted
+
+LORA_DIR=./models/Inkling-2-Mini-pi-adapted ./serve.sh
+```
+
+Measured on `b92c065` (`MAX_BATCH=2`, official DFlash 2 drafter, `32/32` greedy bit-exact):
+
+| Suite (`pi` harness) | Effort | Metric | Base (`c1dbb81`) | + `pi-adapted` LoRA | Delta |
+|---|---|---|---:|---:|---:|
+| Internal 87-fixture coding suite (`x1`) | `medium` | Positive recall / FP / Invalid | `52/61` (`52/59` valid) / `0/24` / `2/87` | **`54/61` (`88.52%`)** / `1/24` / **`0/87`** | +2 pos, 0 invalid |
+| | | Mean latency | `63.8 s` (`57.6 s` excl. timeout) | **`41.6 s`** *(vs TF `110.4 s`)* | **-34.8%** (-62.3% vs TF) |
+| | | Total gen tokens / API calls | `236,939` / `638` | **`169,188`** / **`552`** | **-28.6%** / **-13.5%** |
+| | | DFlash 2 acceptance (`tok/step`) | `3.30` | **`3.57`** | +8.2% |
+| 2-way 12-fixture suite (`nf-speed2`) | `medium` | Mean latency / gen tokens | `46.2 s` / `25,904` | **`36.3 s`** / **`20,813`** | **-21.4%** / **-19.7%** |
+| 2-way 12-fixture suite (`nf-speed2`) | `high` | Mean latency / gen tokens | `88.0 s` / `48,742` | **`50.8 s`** / **`28,614`** | **-42.3%** / **-41.3%** |
+
 ### 5. Smoke Test
 
 ```bash
@@ -153,6 +176,7 @@ curl -s http://127.0.0.1:8890/v1/chat/completions \
 | `MODEL` | `./models/Inkling-2-Mini-NVFP4.gguf` | Path to converted NVFP4 GGUF file |
 | `DFLASH2_DIR` | `./models/Inkling-2-Mini-DFlash2` | DFlash 2 drafter HF directory (`""` disables speculative decoding) |
 | `EAGLE_DIR` | *(empty)* | Optional TinyEagle drafter directory (overrides `DFLASH2_DIR`) |
+| `LORA_DIR` | *(empty)* | Optional PEFT/vLLM attention LoRA adapter directory or safetensors merged at load time |
 | `HOST` / `PORT` | `127.0.0.1` / `8890` | HTTP bind host and port |
 | `MODEL_ALIAS` | `Inkling-2-Mini` | Model ID advertised on `/v1/models` |
 | `MAX_CONTEXT` | `262144` | Context window per slot |
@@ -189,5 +213,6 @@ curl -s http://127.0.0.1:8890/v1/chat/completions \
 - **[`tinygrad`](https://github.com/tinygrad/tinygrad)** and **[`frankekn/tinygrad@inkling2-gb10`](https://github.com/frankekn/tinygrad/tree/inkling2-gb10)**: MIT License.
 - **[`thinkingmachines/Inkling-2-Mini`](https://huggingface.co/thinkingmachines/Inkling-2-Mini)**: Apache License 2.0 (Thinking Machines Lab, Inc.).
 - **[`incoai/Inkling-2-Mini-DFlash2`](https://huggingface.co/incoai/Inkling-2-Mini-DFlash2)** / **[`z-lab/dflash`](https://github.com/z-lab/dflash)**: Apache License 2.0.
+- **Optional agent-efficiency LoRA ([`harness-hub/Inkling-2-Mini-pi-adapted`](https://huggingface.co/harness-hub/Inkling-2-Mini-pi-adapted))**: Apache License 2.0.
 - **64K hot-vocabulary token list**: Derived from [`knapcio/Inkling-2-Mini-1x-DGX-Spark`](https://github.com/knapcio/Inkling-2-Mini-1x-DGX-Spark) (`inkling2-mini-hot-r2.json`, MIT License, Copyright (c) 2026 Zbigniew Majewski), following FR-Spec (Zhao et al., 2025).
 - **Block Verification option (`DFLASH2_BV=1`)**: Based on Sun et al., ICLR 2025.

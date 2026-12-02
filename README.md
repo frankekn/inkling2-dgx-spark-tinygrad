@@ -1,5 +1,7 @@
 # Inkling-2-Mini on NVIDIA DGX Spark (GB10) with tinygrad
 
+English | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md)
+
 ![Inkling-2-Mini: redline first, turbo last](assets/banner.png)
 
 ![Inkling-2-Mini on one DGX Spark: lossless LM head + attention, same quality as TensorFold v3, 114.9 vs 109.8 tok/s at 4 streams](assets/hero.png)

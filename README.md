@@ -4,6 +4,14 @@
 
 ![Inkling-2-Mini on one DGX Spark: lossless LM head + attention, same quality as TensorFold v3, 114.9 vs 109.8 tok/s at 4 streams](assets/hero.png)
 
+### Inkling-2-Mini draws Japan
+
+Six prompts, each asking for one self-contained animated HTML page, served 4 at a time on one DGX Spark by this runtime (`8a5ba2e`, lossless `bf16x` head + attention, FP8 KV, DFlash 2 on, `reasoning_effort=medium`). All six finished in 433 s wall (~124 tok/s across the box); per-request decode 37-58 tok/s, the 58 being the last request running alone.
+
+![Six animated HTML pages drawn by Inkling-2-Mini on one DGX Spark: Fushimi Inari, Shinkansen, koi pond, Fuji + torii, Kinkaku-ji, Osaka Castle](assets/showcase.gif)
+
+![The six pages with time and tok/s per page](assets/showcase.png)
+
 Run [`thinkingmachines/Inkling-2-Mini`](https://huggingface.co/thinkingmachines/Inkling-2-Mini) (NVFP4 + MXFP8) with [`incoai/Inkling-2-Mini-DFlash2`](https://huggingface.co/incoai/Inkling-2-Mini-DFlash2) speculative decoding on NVIDIA DGX Spark (GB10, `sm_121a`) using the [`frankekn/tinygrad`](https://github.com/frankekn/tinygrad/tree/inkling2-gb10) (`inkling2-gb10`) branch.
 
 - Full `262,144`-token context window with FP8 full-attention KV cache and cross-slot prefix checkpointing.

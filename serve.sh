@@ -198,9 +198,9 @@ Key environment variables:
   DFLASH2_DIR         Path to Inkling-2-Mini-DFlash2 HF dir (default: ./models/Inkling-2-Mini-DFlash2; "" disables)
   LORA_DIR            Optional PEFT/vLLM LoRA adapter dir or safetensors merged at load time (default: disabled)
   HOST / PORT         Bind address and port (default: 127.0.0.1:8890)
-  MAX_CONTEXT         Context window per slot (default: 262144)
-  MAX_BATCH           Concurrent slots (default: 2; use 4 for 4-way)
-  PREFIX_CACHE_GB     Prefix checkpoint pool in GiB (default: 12.0; use 4.0 for 4-way)
+  MAX_CONTEXT         Context window per slot (default: 262144; use 131072 for 8-way)
+  MAX_BATCH           Concurrent slots, 1..8 (default: 2)
+  PREFIX_CACHE_GB     Prefix checkpoint pool in GiB (default: 12.0)
   CUDA_PREFILL_CHUNK  Prefill chunk size (default: 8192)
   KV_CACHE            Full-attention KV precision: fp8 or fp16 (default: fp8)
 EOF

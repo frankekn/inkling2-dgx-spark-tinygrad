@@ -53,7 +53,7 @@ def main() -> int:
 
   t0 = time.perf_counter()
   t_first: float | None = None
-  chunks: list[str] = []
+  chunk_count = 0
   usage: dict | None = None
 
   with urllib.request.urlopen(req, timeout=120.0) as resp:
@@ -75,7 +75,7 @@ def main() -> int:
       if text:
         if t_first is None:
           t_first = time.perf_counter()
-        chunks.append(text)
+        chunk_count += 1
         sys.stdout.write(text)
         sys.stdout.flush()
 
@@ -88,7 +88,7 @@ def main() -> int:
 
   ttft = t_first - t0
   decode_s = max(t_end - t_first, 1e-6)
-  comp_tokens = (usage or {}).get("completion_tokens") or len(chunks)
+  comp_tokens = (usage or {}).get("completion_tokens") or chunk_count
   decode_tps = max(comp_tokens - 1, 1) / decode_s
   print(f"[summary] model={model_id} ttft={ttft:.3f}s total={t_end - t0:.3f}s tokens={comp_tokens} decode={decode_tps:.2f} tok/s")
   return 0

@@ -46,6 +46,7 @@ build_cmd() {
   fi
 
   SERVER_CMD=(
+    env DEV=CUDA HCQ_RUNTIME_DEV=CPU:CLANG CUDA_PREFILL_CHUNK="$CUDA_PREFILL_CHUNK"
     "$PYTHON_BIN" -u -m tinygrad.llm.cli
     --host "$HOST"
     --serve "$PORT"
@@ -132,10 +133,7 @@ start_background() {
   [[ "$probe_host" == "0.0.0.0" || -z "$probe_host" ]] && probe_host="127.0.0.1"
 
   set -m
-  env DEV=CUDA \
-      HCQ_RUNTIME_DEV=CPU:CLANG \
-      CUDA_PREFILL_CHUNK="$CUDA_PREFILL_CHUNK" \
-      "${SERVER_CMD[@]}" "$@" > "$LOG_FILE" 2>&1 < /dev/null &
+  "${SERVER_CMD[@]}" "$@" > "$LOG_FILE" 2>&1 < /dev/null &
   local pid=$!
   set +m
   echo "$pid" > "$PGID_FILE"
@@ -162,10 +160,7 @@ start_background() {
 
 run_foreground() {
   build_cmd
-  exec env DEV=CUDA \
-       HCQ_RUNTIME_DEV=CPU:CLANG \
-       CUDA_PREFILL_CHUNK="$CUDA_PREFILL_CHUNK" \
-       "${SERVER_CMD[@]}" "$@"
+  exec "${SERVER_CMD[@]}" "$@"
 }
 
 cmd="${1:-run}"

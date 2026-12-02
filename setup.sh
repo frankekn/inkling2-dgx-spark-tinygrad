@@ -28,21 +28,20 @@ if ! command -v clang >/dev/null 2>&1; then
   exit 1
 fi
 
+install_args=(numpy jinja2)
+if [[ -n "$TINYGRAD_LOCAL_DIR" ]]; then
+  install_args+=(-e "$TINYGRAD_LOCAL_DIR")
+else
+  install_args+=("tinygrad @ git+${TINYGRAD_REPO}@${TINYGRAD_REF}")
+fi
+
 if command -v uv >/dev/null 2>&1; then
   uv venv "$VENV_DIR"
-  if [[ -n "$TINYGRAD_LOCAL_DIR" ]]; then
-    uv pip install --python "$VENV_DIR/bin/python" numpy jinja2 -e "$TINYGRAD_LOCAL_DIR"
-  else
-    uv pip install --python "$VENV_DIR/bin/python" numpy jinja2 "tinygrad @ git+${TINYGRAD_REPO}@${TINYGRAD_REF}"
-  fi
+  uv pip install --python "$VENV_DIR/bin/python" "${install_args[@]}"
 else
   python3 -m venv "$VENV_DIR"
   "$VENV_DIR/bin/pip" install --upgrade pip
-  if [[ -n "$TINYGRAD_LOCAL_DIR" ]]; then
-    "$VENV_DIR/bin/pip" install numpy jinja2 -e "$TINYGRAD_LOCAL_DIR"
-  else
-    "$VENV_DIR/bin/pip" install numpy jinja2 "tinygrad @ git+${TINYGRAD_REPO}@${TINYGRAD_REF}"
-  fi
+  "$VENV_DIR/bin/pip" install "${install_args[@]}"
 fi
 
 cat <<EOF
